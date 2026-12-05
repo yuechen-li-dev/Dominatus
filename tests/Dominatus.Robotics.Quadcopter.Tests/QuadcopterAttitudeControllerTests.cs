@@ -5,6 +5,19 @@ namespace Dominatus.Robotics.Quadcopter.Tests;
 public sealed class QuadcopterAttitudeControllerTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SimulatedSupervisor_ReviewsStableObservationWithoutStoppingControl(bool approve)
+    {
+        var result = SupervisoryDemo.Run(approve);
+        Assert.True(MathF.Abs(result.Roll) < QuadcopterAttitudeController.LevelToleranceDegrees);
+        Assert.True(MathF.Abs(result.Rate) < QuadcopterAttitudeController.RateToleranceDegreesPerSecond);
+        Assert.True(result.CommandsWhileWaiting > 0);
+        Assert.Equal(approve, result.Disarmed);
+        Assert.Equal(approve ? "end requested" : "observation continues", result.Status);
+    }
+
+    [Theory]
     [InlineData(18f)]
     [InlineData(-18f)]
     public void AuthoredHybridController_StabilizesRollPlant(float initialRoll)

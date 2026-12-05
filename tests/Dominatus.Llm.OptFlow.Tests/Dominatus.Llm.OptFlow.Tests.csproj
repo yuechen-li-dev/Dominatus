@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Dominatus.Llm.OptFlow\Dominatus.Llm.OptFlow.csproj" />
+    <ProjectReference Include="..\Dominatus.Actuators.Standard.ProcessTestTool\Dominatus.Actuators.Standard.ProcessTestTool.csproj" />
   </ItemGroup>
 
   <ItemGroup>

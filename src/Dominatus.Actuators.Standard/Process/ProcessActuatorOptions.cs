@@ -26,6 +26,8 @@ public sealed record ProcessActuatorOptions
 
     public IReadOnlyList<AllowedProcess> Processes { get; init; } = [];
     public IReadOnlyList<ProcessWorkingDirectoryRoot> WorkingDirectoryRoots { get; init; } = [];
+    // Existing hosts retain compatibility; bounded coding hosts should opt out of inheritance.
+    public bool InheritEnvironment { get; init; } = true;
     public TimeSpan DefaultTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan MaxTimeout { get; init; } = TimeSpan.FromMinutes(5);
     public int MaxStdoutBytes { get; init; } = 1_000_000;
@@ -37,6 +39,7 @@ internal sealed record ValidatedProcessActuatorOptions(
     IReadOnlyDictionary<string, AllowedProcess> Processes,
     IReadOnlyDictionary<string, string> WorkingDirectoryRoots,
     string DefaultWorkingDirectoryRoot,
+    bool InheritEnvironment,
     TimeSpan DefaultTimeout,
     TimeSpan MaxTimeout,
     int MaxStdoutBytes,
@@ -102,6 +105,7 @@ internal static class ProcessActuatorValidation
             Processes: processes,
             WorkingDirectoryRoots: fileValidation.Roots,
             DefaultWorkingDirectoryRoot: fileValidation.Roots.Keys.First(),
+            InheritEnvironment: options.InheritEnvironment,
             DefaultTimeout: options.DefaultTimeout,
             MaxTimeout: options.MaxTimeout,
             MaxStdoutBytes: options.MaxStdoutBytes,

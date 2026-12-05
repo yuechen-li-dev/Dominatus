@@ -60,7 +60,7 @@ public sealed class ConventionalAndComparisonTests
         Assert.True(result.RecoverySucceeded);
     }
 
-    [Fact]
+    [RequiresOpenCvFact]
     public void BothControllersUseTheSameScenarioContractAndSuccessCriteria()
     {
         var scenario = new ScenarioDefinition(ScenarioKind.CommandDelay, new(16, -11, 8));

@@ -16,7 +16,7 @@ public sealed class SharedSimulationTests
         Assert.NotEqual(0, plant.RateDegreesPerSecond.Yaw);
     }
 
-    [Fact]
+    [RequiresOpenCvFact]
     public void OpenCvPipeline_RecoversSyntheticHorizon()
     {
         var pipeline = new VisionPipeline();

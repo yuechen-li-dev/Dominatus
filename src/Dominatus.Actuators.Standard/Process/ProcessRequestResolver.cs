@@ -6,7 +6,8 @@ internal sealed record ResolvedProcessRequest(
     IReadOnlyList<string> Arguments,
     string WorkingDirectory,
     IReadOnlyDictionary<string, string> Environment,
-    TimeSpan Timeout);
+    TimeSpan Timeout,
+    bool InheritEnvironment);
 
 internal sealed class ProcessRequestResolver
 {
@@ -41,7 +42,8 @@ internal sealed class ProcessRequestResolver
             Arguments: cmd.Arguments ?? [],
             WorkingDirectory: workingDirectory,
             Environment: environment,
-            Timeout: timeout);
+            Timeout: timeout,
+            InheritEnvironment: _options.InheritEnvironment);
     }
 
     private string ResolveWorkingDirectory(string rootName, string relativePath)
@@ -49,13 +51,16 @@ internal sealed class ProcessRequestResolver
         if (!_options.WorkingDirectoryRoots.TryGetValue(rootName, out var rootPath))
             throw new InvalidOperationException($"Unknown process working-directory root '{rootName}'.");
 
-        if (Path.IsPathRooted(relativePath) || relativePath.StartsWith("//", StringComparison.Ordinal) || relativePath.StartsWith("\\\\", StringComparison.Ordinal))
+        if (Path.IsPathRooted(relativePath) || relativePath.Contains(':') || relativePath.StartsWith('\\') || relativePath.StartsWith("//", StringComparison.Ordinal) || relativePath.StartsWith("\\\\", StringComparison.Ordinal))
             throw new InvalidOperationException("Absolute working directories are not allowed in process commands.");
 
+        if (relativePath.Split('/', '\\').Any(part => part == ".."))
+            throw new InvalidOperationException("Working-directory traversal is not allowed.");
         var fullPath = Path.GetFullPath(Path.Combine(rootPath, relativePath));
         if (!IsContainedPath(rootPath, fullPath, _options.PathComparison))
             throw new InvalidOperationException("Working directory escapes the configured root.");
 
+        SandboxedFileResolver.RejectLinks(fullPath);
         return fullPath;
     }
 

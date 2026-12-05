@@ -96,8 +96,12 @@ internal static class ConversationProtocol
             else if (type is null && item.GetProperty("role").GetString() == "user" && item.GetProperty("content").ValueKind == JsonValueKind.String)
             {
                 var text = item.GetProperty("content").GetString();
-                messages.Add(new() { ["role"] = "user", [contentKey] = new JsonArray(gemini
-                    ? new JsonObject { ["text"] = text } : new JsonObject { ["type"] = "text", ["text"] = text }) });
+                var part = gemini ? new JsonObject { ["text"] = text } : new JsonObject { ["type"] = "text", ["text"] = text };
+                // Steering can follow a completed tool group. Keep results first in the
+                // same native user message rather than changing the assistant's signed blocks.
+                if (messages.LastOrDefault() is { } previous && previous["role"]?.GetValue<string>() == "user")
+                    previous[contentKey]!.AsArray().Add(part);
+                else messages.Add(new() { ["role"] = "user", [contentKey] = new JsonArray(part) });
             }
             else throw new InvalidOperationException("Unsupported conversation item. Start a new conversation for another provider.");
         }

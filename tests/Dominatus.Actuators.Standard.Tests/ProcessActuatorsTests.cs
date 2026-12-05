@@ -372,6 +372,40 @@ public sealed class ProcessActuatorsTests
         catch (ArgumentException) { /* Reaped before lookup. */ }
     }
 
+    [UnixLinkFact]
+    public void Process_working_directory_rejects_links()
+    {
+        using var dir = new TempDir();
+        using var outside = new TempDir();
+        Directory.CreateSymbolicLink(Path.Combine(dir.Path, "linked"), outside.Path);
+        var resolver = NewResolver(BaseOptions(dir.Path));
+        Assert.Throws<UnauthorizedAccessException>(() =>
+            resolver.Resolve(ToolCommand("cwd", WorkingDirectory: "linked")));
+    }
+
+    [Fact]
+    public async Task Output_limit_returns_bounded_prefix_and_explicit_truncation()
+    {
+        using var dir = new TempDir();
+        var handler = NewHandler(BaseOptions(dir.Path) with { MaxStdoutBytes = 3 });
+        var result = await handler.HandleAsync(default, ToolCommand("stdout", "hello"), CancellationToken.None);
+        Assert.False(result.Ok);
+        var failure = Assert.IsType<ProcessFailure>(result.Payload);
+        Assert.Equal("output_limit", failure.Code);
+        Assert.Equal("stdout", failure.Stream);
+        Assert.Equal("hel", failure.Prefix);
+        Assert.True(failure.Truncated);
+    }
+
+    [Fact]
+    public async Task Host_can_prevent_environment_inheritance()
+    {
+        using var dir = new TempDir();
+        var handler = NewHandler(BaseOptions(dir.Path) with { InheritEnvironment = false });
+        var result = await handler.HandleAsync(default, ToolCommand("env", "PATH"), CancellationToken.None);
+        Assert.Equal("", AssertProcessOk(result, "environment isolation").Stdout);
+    }
+
     private static ProcessActuationHandler NewHandler(ProcessActuatorOptions options)
         => new(options);
 

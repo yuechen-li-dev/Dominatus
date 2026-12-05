@@ -3,8 +3,10 @@ using System.Text;
 
 namespace Dominatus.Actuators.Standard;
 
-public sealed class SandboxedFileActuationHandler :
+public sealed partial class SandboxedFileActuationHandler :
     IActuationHandler<ReadTextFileCommand>,
+    IActuationHandler<ReadTextFileRangeCommand>,
+    IActuationHandler<EditTextFileCommand>,
     IActuationHandler<WriteTextFileCommand>,
     IActuationHandler<AppendTextFileCommand>,
     IActuationHandler<FileExistsCommand>,
@@ -14,12 +16,14 @@ public sealed class SandboxedFileActuationHandler :
     private readonly SandboxedFileResolver _resolver;
     private readonly long _maxReadBytes;
     private readonly long _maxWriteBytes;
+    private readonly int _maxReadResultChars;
 
     public SandboxedFileActuationHandler(SandboxedFileActuatorOptions options)
     {
         _resolver = new SandboxedFileResolver(options ?? throw new ArgumentNullException(nameof(options)));
         _maxReadBytes = options.MaxReadBytes;
         _maxWriteBytes = options.MaxWriteBytes;
+        _maxReadResultChars = options.MaxReadResultChars;
     }
 
     public ActuatorHost.HandlerResult Handle(ActuatorHost host, AiCtx ctx, ActuationId id, ReadTextFileCommand cmd)
@@ -47,25 +51,17 @@ public sealed class SandboxedFileActuationHandler :
     {
         try
         {
-            if (cmd.Text is null)
-                return Fail("Text is required.");
-
-            var bytes = Utf8.GetByteCount(cmd.Text);
-            if (bytes > _maxWriteBytes)
-                return Fail($"Write rejected: text exceeds MaxWriteBytes ({_maxWriteBytes}).");
-
+            if (cmd.Text is null || cmd.Text.Contains('\0')) return FileFailure("invalid_arguments");
+            if (StrictUtf8.GetByteCount(cmd.Text) > _maxWriteBytes) return FileFailure("write_limit");
+            var bytes = StrictUtf8.GetBytes(cmd.Text);
             var resolved = _resolver.Resolve(cmd.Root, cmd.Path);
-            if (File.Exists(resolved.FullPath) && !cmd.Overwrite)
-                return Fail($"File already exists for root '{cmd.Root}' path '{cmd.Path}'.");
-
+            if (File.Exists(resolved.FullPath) && !cmd.Overwrite) return FileFailure("already_exists");
             EnsureParent(resolved.FullPath);
-            File.WriteAllText(resolved.FullPath, cmd.Text, Utf8);
-            return Ok(new FileWriteResult(cmd.Root, resolved.RelativePath, bytes));
+            CommitFile(resolved, bytes, cmd.Overwrite, expected: null);
+            return Ok(new FileWriteResult(cmd.Root, resolved.RelativePath, bytes.LongLength));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
-        {
-            return Fail(ex.Message);
-        }
+        catch (Exception ex) when (IsFileError(ex))
+        { return FileFailure(MapFileError(ex)); }
     }
 
     public ActuatorHost.HandlerResult Handle(ActuatorHost host, AiCtx ctx, ActuationId id, AppendTextFileCommand cmd)

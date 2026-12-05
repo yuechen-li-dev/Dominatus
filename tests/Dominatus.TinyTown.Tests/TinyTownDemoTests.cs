@@ -215,6 +215,38 @@ public sealed class TinyTownDemoTests
         Assert.Contains("Dominatus.Llm.OptFlow", csproj, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ConventionalMode_HasMeaningfulActionsWithoutModel()
+    {
+        var result = TinyTownDemo.RunScenario(90, new() { DisableModelDialogue = true });
+        Assert.Equal(0, result.LlmCallCount);
+        Assert.Null(result.Report);
+        Assert.True(result.UsedAiDecide);
+        Assert.Contains(result.EventLog, e => e.Contains("ate") || e.Contains("slept") || e.Contains("went to"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Reporter_UsesActualTownObservationAndSharedPolicy(bool confirm)
+    {
+        var result = TinyTownDemo.RunScenario(90, new()
+        { DisableModelDialogue = true, EnableReporter = true, ConfirmReporter = confirm });
+        var report = Assert.IsType<TownReportEvidence>(result.Report);
+        Assert.True(report.Completed);
+        Assert.True(report.Correlated);
+        Assert.Equal(2, report.ModelCalls);
+        Assert.Equal(1, report.Published);
+        Assert.Equal(1, report.CoreDenied);
+        Assert.Equal(confirm ? 1 : 0, report.Rejected);
+        Assert.Equal(confirm ? 2 : 0, report.Approved);
+        Assert.True(report.TownActionsWhileModelPending > 0);
+        Assert.Equal(confirm, report.TownActionsWhileHumanPending > 0);
+        Assert.Contains("Maya at ", report.Observation);
+        Assert.Equal(report.Observation, report.Notice);
+        Assert.Contains(report.Observation, report.Assistant);
+    }
+
     private static string MemoryKey(TownMemoryRecord memory)
         => $"{memory.Id}|{memory.Tick}|{string.Join(",", memory.TownieIds)}|{memory.Kind}|{memory.Summary}";
 

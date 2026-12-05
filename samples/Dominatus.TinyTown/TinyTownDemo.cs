@@ -85,6 +85,7 @@ public sealed record TinyTownSimulationResult
     public required IReadOnlyList<TownMemoryRecord> Memories { get; init; }
     public required IReadOnlyList<DialogueSceneOutcome> DialogueOutcomes { get; init; }
     public required IReadOnlyList<string> LlmCallContexts { get; init; }
+    public TownReportEvidence? Report { get; init; }
 }
 
 public sealed record TownieSnapshot
@@ -112,6 +113,9 @@ public sealed record TinyTownScenarioOptions
     public IReadOnlyDictionary<string, float>? Bladder { get; init; }
     public IReadOnlyDictionary<string, string>? Locations { get; init; }
     public bool DisableSocialActions { get; init; }
+    public bool DisableModelDialogue { get; init; }
+    public bool EnableReporter { get; init; }
+    public bool ConfirmReporter { get; init; }
     public string? ForcedDialogueResponseJson { get; init; }
 }
 
@@ -144,9 +148,9 @@ public static partial class TinyTownDemo
 
         var profiles = CreateProfiles();
         var profilesById = profiles.ToDictionary(x => x.Id, StringComparer.Ordinal);
-        var host = new ActuatorHost();
-        var fakeLlm = new ScriptedTinyTownLlmClient(options?.ForcedDialogueResponseJson);
-        host.Register(new LlmTextActuationHandler(fakeLlm, new InMemoryLlmCassette(), LlmCassetteMode.Live));
+        using var host = new ActuatorHost();
+        var fakeLlm = options?.DisableModelDialogue == true ? null : new ScriptedTinyTownLlmClient(options?.ForcedDialogueResponseJson);
+        if (fakeLlm is not null) host.Register(new LlmTextActuationHandler(fakeLlm, new InMemoryLlmCassette(), LlmCassetteMode.Live));
         var world = new AiWorld(host);
         var eventLog = new List<string>();
         var dialogueLines = new List<string>();
@@ -167,6 +171,7 @@ public static partial class TinyTownDemo
             visitCursors.Add(profile.Id, default);
         }
 
+        var reporter = options?.EnableReporter == true ? new TownReporter(world, host, options.ConfirmReporter) : null;
         for (var tick = options?.StartTick ?? 0; tick < (options?.StartTick ?? 0) + ticks; tick++)
         {
             world.Bb.Set(CurrentTickKey, tick);
@@ -181,13 +186,16 @@ public static partial class TinyTownDemo
             world.Tick(1f);
             world.Tick(1f);
 
+            var beforeActions = eventLog.Count;
             var chattedPairs = new HashSet<string>(StringComparer.Ordinal);
             foreach (var profile in profiles)
             {
                 var agent = agents[profile.Id];
                 var action = agent.Bb.GetOrDefault(CurrentActionKey, "Idle");
-                ExecuteAction(world, agent, profile, profilesById, ids, tick, action, eventLog, dialogueLines, relationships, memories, dialogueOutcomes, chattedPairs);
+                ExecuteAction(world, agent, profile, profilesById, ids, tick, action, eventLog, dialogueLines, relationships, memories, dialogueOutcomes, chattedPairs, fakeLlm is null);
             }
+            reporter?.AfterTick(Snapshot(profiles[0], agents[profiles[0].Id]),
+                eventLog.Skip(beforeActions).Count(e => !e.EndsWith(" idled", StringComparison.Ordinal)));
         }
 
         var result = new TinyTownSimulationResult
@@ -196,12 +204,13 @@ public static partial class TinyTownDemo
             FinalTownies = profiles.Select(p => Snapshot(p, agents[p.Id])).ToArray(),
             EventLog = eventLog.ToArray(),
             DialogueLines = dialogueLines.ToArray(),
-            LlmCallCount = fakeLlm.CallCount,
+            LlmCallCount = (fakeLlm?.CallCount ?? 0) + (reporter?.Evidence().ModelCalls ?? 0),
             UsedAiDecide = agents.Values.Any(a => a.Bb.GetOrDefault(UsedAiDecideKey, false)),
             Relationships = relationships.Values.Select(ToSnapshot).OrderBy(x => RelationshipKey(x.A, x.B), StringComparer.Ordinal).ToArray(),
             Memories = memories.ToArray(),
             DialogueOutcomes = dialogueOutcomes.ToArray(),
-            LlmCallContexts = fakeLlm.CanonicalContexts.ToArray()
+            LlmCallContexts = fakeLlm?.CanonicalContexts.ToArray() ?? [],
+            Report = reporter?.Evidence()
         };
 
         if (output is not null)
@@ -417,7 +426,7 @@ public static partial class TinyTownDemo
         Dictionary<string, RelationshipState> relationships,
         List<TownMemoryRecord> memories,
         List<DialogueSceneOutcome> dialogueOutcomes,
-        HashSet<string> chattedPairs)
+        HashSet<string> chattedPairs, bool conventionalDialogue)
     {
         switch (action)
         {
@@ -432,7 +441,7 @@ public static partial class TinyTownDemo
                 eventLog.Add($"tick {tick}: {profile.Name} went to Work as {profile.Job}");
                 break;
             case "VisitFriend": ExecuteVisit(world, agent, profile, ids, tick, eventLog); break;
-            case "Chat": ExecuteChat(world, agent, profile, profilesById, tick, eventLog, dialogueLines, relationships, memories, dialogueOutcomes, chattedPairs); break;
+            case "Chat": ExecuteChat(world, agent, profile, profilesById, tick, eventLog, dialogueLines, relationships, memories, dialogueOutcomes, chattedPairs, conventionalDialogue); break;
             default: eventLog.Add($"tick {tick}: {profile.Name} idled"); break;
         }
     }
@@ -469,7 +478,7 @@ public static partial class TinyTownDemo
         Dictionary<string, RelationshipState> relationships,
         List<TownMemoryRecord> memories,
         List<DialogueSceneOutcome> dialogueOutcomes,
-        HashSet<string> chattedPairs)
+        HashSet<string> chattedPairs, bool conventionalDialogue)
     {
         var location = agent.Bb.GetOrDefault(LocationKey, profile.HomeLocation);
         var friend = world.Agents.FirstOrDefault(other => !ReferenceEquals(other, agent)
@@ -490,8 +499,10 @@ public static partial class TinyTownDemo
 
         var before = relationships[relationshipKey];
         var relevantMemories = RelevantMemories(memories, profile.Id, friendProfile.Id);
-        var rawJson = GenerateDialogueJson(world, agent, friend, profile, friendProfile, before, relevantMemories, location, tick);
-        var outcome = ValidateDialogueOutcome(ParseDialogueOutcome(rawJson));
+        var outcome = conventionalDialogue
+            ? new DialogueSceneOutcome { Dialogue = $"{profile.Name} greeted {friendProfile.Name}.", Tone = "friendly",
+                Outcome = "greeting", MemorySummary = "Ordinary greeting." }
+            : ValidateDialogueOutcome(ParseDialogueOutcome(GenerateDialogueJson(world, agent, friend, profile, friendProfile, before, relevantMemories, location, tick)));
         var committed = before with
         {
             Affinity = Clamp(before.Affinity + outcome.AffinityDelta),

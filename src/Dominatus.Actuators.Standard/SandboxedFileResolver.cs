@@ -27,18 +27,39 @@ internal sealed class SandboxedFileResolver
             if (!allowEmptyPath)
                 throw new ArgumentException("Path is required.", nameof(relativePath));
 
+            RejectLinks(rootPath);
             return new ResolvedSandboxPath(rootName, rootPath, string.Empty);
         }
 
-        if (Path.IsPathRooted(relativePath) || relativePath.StartsWith("//", StringComparison.Ordinal) || relativePath.StartsWith("\\\\", StringComparison.Ordinal))
+        if (Path.IsPathRooted(relativePath) || relativePath.Contains(':') || (!OperatingSystem.IsWindows() && relativePath.Contains('\\')) || relativePath.StartsWith('\\') || relativePath.StartsWith("//", StringComparison.Ordinal) || relativePath.StartsWith("\\\\", StringComparison.Ordinal))
             throw new InvalidOperationException("Absolute paths are not allowed in sandbox commands.");
 
+        if (relativePath.Split('/', '\\').Any(part => part == ".."))
+            throw new InvalidOperationException("Path traversal is not allowed.");
         var fullPath = Path.GetFullPath(Path.Combine(rootPath, relativePath));
         if (!IsContainedPath(rootPath, fullPath, _pathComparison))
             throw new InvalidOperationException("Path escapes the sandbox root.");
 
+        RejectLinks(fullPath);
         var normalizedRelative = Path.GetRelativePath(rootPath, fullPath).Replace('\\', '/');
+        if (normalizedRelative == "." && !allowEmptyPath) throw new ArgumentException("A file path is required.");
         return new ResolvedSandboxPath(rootName, fullPath, normalizedRelative == "." ? string.Empty : normalizedRelative);
+    }
+
+    // Reject links/reparse points on every existing component, including the configured root.
+    // This is a check, not a handle-relative OS sandbox or proof against concurrent replacement.
+    internal static void RejectLinks(string fullPath)
+    {
+        for (string? current = fullPath; current is not null; current = Path.GetDirectoryName(current))
+        {
+            try
+            {
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                    throw new UnauthorizedAccessException("Symbolic links and reparse points are not allowed.");
+            }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+        }
     }
 
     private static bool IsContainedPath(string rootPath, string candidatePath, StringComparison comparison)
@@ -60,6 +81,9 @@ internal static class SandboxedFileValidation
     {
         if (options.MaxReadBytes <= 0)
             throw new ArgumentOutOfRangeException(nameof(options.MaxReadBytes), "MaxReadBytes must be positive.");
+
+        if (options.MaxReadResultChars <= 0)
+            throw new ArgumentOutOfRangeException(nameof(options.MaxReadResultChars));
 
         if (options.MaxWriteBytes <= 0)
             throw new ArgumentOutOfRangeException(nameof(options.MaxWriteBytes), "MaxWriteBytes must be positive.");

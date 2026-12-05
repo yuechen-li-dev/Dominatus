@@ -45,6 +45,8 @@ public static class StandardActuatorRegistration
 
         var handler = new SandboxedFileActuationHandler(options);
         host.Register<ReadTextFileCommand>(handler);
+        host.Register<ReadTextFileRangeCommand>(handler);
+        host.Register<EditTextFileCommand>(handler);
         host.Register<WriteTextFileCommand>(handler);
         host.Register<AppendTextFileCommand>(handler);
         host.Register<FileExistsCommand>(handler);

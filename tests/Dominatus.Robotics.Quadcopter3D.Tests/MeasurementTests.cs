@@ -7,7 +7,7 @@ namespace Dominatus.Robotics.Quadcopter3D.Tests;
 
 public sealed class MeasurementTests(ITestOutputHelper output)
 {
-    [Fact]
+    [RequiresOpenCvFact]
     public void SharedScenarioMatrix_ProducesBehaviorAndTimingMeasurements()
     {
         var scenarios = new[]

@@ -19,7 +19,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Dominatus.Core\Dominatus.Core.csproj" />
+    <ProjectReference Include="..\Dominatus.Actuators.Standard\Dominatus.Actuators.Standard.csproj" />
+    <ProjectReference Include="..\Dominatus.OptFlow\Dominatus.OptFlow.csproj" />
     <ProjectReference Include="..\Dominatus.Llm.Context\Dominatus.Llm.Context.csproj" />
+    <ProjectReference Include="..\Ariadne.OptFlow\Ariadne.OptFlow.csproj" />
   </ItemGroup>
 
   <ItemGroup>

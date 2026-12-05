@@ -15,7 +15,7 @@ public sealed class DominatusControllerTests
         Assert.Contains(inspection.States, s => s.Id.Value == "EscalateNovelCondition");
     }
 
-    [Theory]
+    [RequiresOpenCvTheory]
     [InlineData(18, -12, 9)]
     [InlineData(-18, 12, -9)]
     public void NominalController_StabilizesAllAxes(float roll, float pitch, float yaw)
@@ -25,7 +25,7 @@ public sealed class DominatusControllerTests
         Assert.Equal(0, result.LlmInvocationCount);
     }
 
-    [Theory]
+    [RequiresOpenCvTheory]
     [InlineData(ScenarioKind.CoupledDisturbance)]
     [InlineData(ScenarioKind.ImuDropout)]
     [InlineData(ScenarioKind.VisionDropout)]
@@ -42,7 +42,7 @@ public sealed class DominatusControllerTests
         Assert.True(result.VisionOperationCount > 0);
     }
 
-    [Fact]
+    [RequiresOpenCvFact]
     public void UnknownAnomaly_EntersSafeStateThenInvokesBoundedLlm()
     {
         var result = FaultScenarioRunner.Run(new DominatusFlightController(), new(ScenarioKind.UnknownAnomaly, new(8, -6, 4), 400));
@@ -52,7 +52,7 @@ public sealed class DominatusControllerTests
         Assert.Contains("ControlledDescent", result.Modes);
     }
 
-    [Fact]
+    [RequiresOpenCvFact]
     public void EmergencyDisarm_Dominates()
     {
         var result = FaultScenarioRunner.Run(new DominatusFlightController(), new(ScenarioKind.EmergencyDisarm, new(10, -5, 3), 250));
@@ -61,7 +61,7 @@ public sealed class DominatusControllerTests
         Assert.True(result.RecoverySucceeded);
     }
 
-    [Fact]
+    [RequiresOpenCvFact]
     public void Checkpoint_RestoresControllerStateAndOperationIdentity()
     {
         var controller = new DominatusFlightController();
@@ -76,7 +76,7 @@ public sealed class DominatusControllerTests
         Assert.Equal("quad3.vision.estimate", DominatusFlightFlow.EstimateVision.Id.Value);
     }
 
-    [Fact]
+    [RequiresOpenCvFact]
     public void PendingVisionOperation_CheckpointsRestoresAndReplaysWithoutRedispatch()
     {
         var original = new DominatusFlightController();

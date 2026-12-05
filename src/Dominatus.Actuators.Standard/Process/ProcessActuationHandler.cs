@@ -20,9 +20,21 @@ public sealed class ProcessActuationHandler : AsyncActuationHandler<RunProcessCo
             var result = await RunProcessAsync(resolved, cancellationToken).ConfigureAwait(false);
             return Ok(result);
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException or OperationCanceledException)
+        catch (OutputLimitException ex)
         {
-            return Fail(ex.Message);
+            return ActuatorHost.HandlerResult.CompletedWithPayload(
+                new ProcessFailure("output_limit", ex.Stream, ex.Prefix, true), false, ex.Message);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException or OperationCanceledException or System.ComponentModel.Win32Exception)
+        {
+            string code = ex switch
+            {
+                OperationCanceledException => "cancelled",
+                UnauthorizedAccessException => "permission_denied",
+                ArgumentException => "invalid_arguments",
+                _ => "process_failed"
+            };
+            return ActuatorHost.HandlerResult.CompletedWithPayload(new ProcessFailure(code), false, ex.Message);
         }
     }
 
@@ -83,6 +95,8 @@ public sealed class ProcessActuationHandler : AsyncActuationHandler<RunProcessCo
         foreach (var arg in request.Arguments)
             start.ArgumentList.Add(arg ?? string.Empty);
 
+        if (!request.InheritEnvironment) start.Environment.Clear();
+
         foreach (var variable in request.Environment)
             start.Environment[variable.Key] = variable.Value;
 
@@ -103,7 +117,11 @@ public sealed class ProcessActuationHandler : AsyncActuationHandler<RunProcessCo
                 break;
 
             if (buffer.Length + read > maxBytes)
-                throw new InvalidOperationException($"Process {streamName} exceeds cap ({maxBytes} bytes).");
+            {
+                buffer.Write(chunk, 0, (int)(maxBytes - buffer.Length));
+                throw new OutputLimitException(streamName, maxBytes,
+                    Utf8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length));
+            }
 
             buffer.Write(chunk, 0, read);
         }
@@ -144,7 +162,11 @@ public sealed class ProcessActuationHandler : AsyncActuationHandler<RunProcessCo
     private static ActuatorHost.HandlerResult Ok<T>(T payload)
         => ActuatorHost.HandlerResult.CompletedWithPayload(payload);
 
-    private static ActuatorHost.HandlerResult Fail(string message)
-        => new(Accepted: true, Completed: true, Ok: false, Error: message);
+    private sealed class OutputLimitException(string stream, int limit, string prefix)
+        : InvalidOperationException($"Process {stream} exceeds cap ({limit} bytes).")
+    {
+        public string Stream { get; } = stream;
+        public string Prefix { get; } = prefix;
+    }
 
 }

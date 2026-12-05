@@ -20,6 +20,8 @@ public abstract class LlmHttpTextClientBase
 
     protected ILlmHttpTransport Transport { get; }
 
+    internal (string Provider, string Model) Identity => (Options.Provider, Options.Model);
+
     protected static JsonSerializerOptions SerializerOptions => JsonOptions;
 
     protected string BuildContext(string stableId, string requestHash)
