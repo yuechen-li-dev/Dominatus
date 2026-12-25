@@ -158,6 +158,40 @@ public sealed class OptFlowGeneratorTests
         yield return Case("DOMFLOW020", Source("public static partial class Sample", "[DominatusFlow(\"x\")] public static partial FlowDefinition Define(); public static partial FlowDefinition Define() => null!;", root));
     }
 
+    [Fact]
+    public void InstanceStateBindsWithoutReflectionAndDoesNotChangeStaticFlowGeneration()
+    {
+        var source = Source("public partial class Driver : DominatusAgent<int, System.DayOfWeek>", "",
+            """
+            [DominatusState("pedals", Root = true)]
+            private IEnumerator<AiStep> Choose()
+            {
+                yield return Decide(Option(System.DayOfWeek.Monday, () => Observation));
+            }
+            """);
+        var result = Run(source);
+        Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        var generated = Assert.Single(result.Generated);
+        Assert.Contains("return Choose();", generated);
+        Assert.Contains("DecisionId => \"pedals\"", generated);
+    }
+
+    [Theory]
+    [InlineData("DOMFLOW021", "class", "Root = true", "")]
+    [InlineData("DOMFLOW022", "partial class", "Root = false", "")]
+    [InlineData("DOMFLOW023", "partial class", "Root = true", "static")]
+    public void BadAgentBindingsHaveSourceDiagnostics(string id, string declaration, string root, string modifier)
+    {
+        var source = Source($"public {declaration} Driver : DominatusAgent<int, System.DayOfWeek>", "",
+            $$"""
+            [DominatusState("pedals", {{root}})]
+            private {{modifier}} IEnumerator<AiStep> Choose() { yield break; }
+            """);
+        var result = Run(source);
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Id == id && diagnostic.Location.IsInSource);
+        Assert.Empty(result.Generated);
+    }
+
     private static object[] Case(string id, string source) => [id, source];
 
     private static string Source(string type, string factory, string states) => $$"""

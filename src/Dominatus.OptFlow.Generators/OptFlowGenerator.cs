@@ -11,7 +11,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Dominatus.OptFlow.Generators;
 
 [Generator(LanguageNames.CSharp)]
-public sealed class OptFlowGenerator : IIncrementalGenerator
+public sealed partial class OptFlowGenerator : IIncrementalGenerator
 {
     private const string FlowAttribute = "Dominatus.OptFlow.DominatusFlowAttribute";
     private const string StateAttribute = "Dominatus.OptFlow.DominatusStateAttribute";
@@ -45,6 +45,7 @@ public sealed class OptFlowGenerator : IIncrementalGenerator
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
+        RegisterAgents(context);
         var factories = context.SyntaxProvider.ForAttributeWithMetadataName(
             FlowAttribute,
             static (node, _) => node is MethodDeclarationSyntax,
